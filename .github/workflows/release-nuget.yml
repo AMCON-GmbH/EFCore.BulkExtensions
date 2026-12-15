@@ -1,0 +1,48 @@
+name: Attach NuGet package to AMCON release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    if: startsWith(github.event.release.tag_name, 'Amcon-v')
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+    steps:
+      - name: Read version from release tag
+        id: release
+        run: |
+          if [[ "$TAG" =~ ^Amcon-v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "version=${TAG#Amcon-v}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.release.outputs.version
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@v5
+        if: steps.release.outputs.version
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Pack EFCore.BulkExtensions
+        if: steps.release.outputs.version
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          dotnet pack EFCore.BulkExtensions/EFCore.BulkExtensions.csproj -c Release -o bin/packages \
+            -p:Version="$VERSION" -p:PackageVersion="$VERSION" \
+            -p:AssemblyVersion="$VERSION.0" -p:FileVersion="$VERSION.0"
+
+      - name: Attach package to release
+        if: steps.release.outputs.version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.release.outputs.version }}
+        run: gh release upload "$TAG" "bin/packages/EFCore.BulkExtensions.$VERSION.nupkg" --clobber

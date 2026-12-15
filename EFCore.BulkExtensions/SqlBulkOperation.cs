@@ -103,30 +103,7 @@ namespace EFCore.BulkExtensions
             else if (providerName.EndsWith(DbServer.Sqlite.ToString()))
             {
                 var connection = OpenAndGetSqliteConnection(context, tableInfo.BulkConfig);
-                var transaction = tableInfo.BulkConfig.SqliteTransaction ?? connection.BeginTransaction();
-                try
-                {
-                    var command = GetSqliteCommand(context, entities, tableInfo, connection, transaction);
-
-                    var typeAccessor = TypeAccessor.Create(typeof(T), true);
-                    int rowsCopied = 0;
-                    foreach (var item in entities)
-                    {
-                        LoadSqliteValues(tableInfo, typeAccessor, item, command);
-                        command.ExecuteNonQuery();
-                        SetProgress(ref rowsCopied, entities.Count, tableInfo.BulkConfig, progress);
-                    }
-                }
-                finally
-                {
-                    if (tableInfo.BulkConfig.SqliteTransaction == null)
-                    {
-                        transaction.Commit();
-                        transaction.Dispose();
-                    }
-                    if (tableInfo.BulkConfig.SqliteConnection == null)
-                        connection.Close();
-                }
+                ExecuteSqlite(context, entities, tableInfo, connection, progress, CancellationToken.None);
             }
             else
             {
@@ -195,30 +172,7 @@ namespace EFCore.BulkExtensions
             else if (providerName.EndsWith(DbServer.Sqlite.ToString()))
             {
                 var connection = await OpenAndGetSqliteConnectionAsync(context, tableInfo.BulkConfig, cancellationToken).ConfigureAwait(false);
-                var transaction = tableInfo.BulkConfig.SqliteTransaction ?? connection.BeginTransaction();
-                try
-                {
-                    var command = GetSqliteCommand(context, entities, tableInfo, connection, transaction);
-
-                    var typeAccessor = TypeAccessor.Create(typeof(T), true);
-                    int rowsCopied = 0;
-                    foreach (var item in entities)
-                    {
-                        LoadSqliteValues(tableInfo, typeAccessor, item, command);
-                        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-                        SetProgress(ref rowsCopied, entities.Count, tableInfo.BulkConfig, progress);
-                    }
-                }
-                finally
-                {
-                    if (tableInfo.BulkConfig.SqliteTransaction == null)
-                    {
-                        transaction.Commit();
-                        transaction.Dispose();
-                    }
-                    if (tableInfo.BulkConfig.SqliteConnection == null)
-                        connection.Close();
-                }
+                ExecuteSqlite(context, entities, tableInfo, connection, progress, cancellationToken);
             }
             else
             {
@@ -285,44 +239,7 @@ namespace EFCore.BulkExtensions
             else if (providerName.EndsWith(DbServer.Sqlite.ToString()))
             {
                 var connection = OpenAndGetSqliteConnection(context, tableInfo.BulkConfig);
-                var transaction = tableInfo.BulkConfig.SqliteTransaction ?? connection.BeginTransaction();
-                try
-                {
-                    var command = GetSqliteCommand(context, entities, tableInfo, connection, transaction);
-
-                    var typeAccessor = TypeAccessor.Create(typeof(T), true);
-                    int rowsCopied = 0;
-                    foreach (var item in entities)
-                    {
-                        LoadSqliteValues(tableInfo, typeAccessor, item, command);
-                        command.ExecuteNonQuery();
-                        SetProgress(ref rowsCopied, entities.Count, tableInfo.BulkConfig, progress);
-                    }
-
-                    if (operationType != OperationType.Delete && tableInfo.BulkConfig.SetOutputIdentity && tableInfo.IdentityColumnName != null)
-                    {
-                        command.CommandText = SqlQueryBuilderSqlite.SelectLastInsertRowId();
-                        long lastRowIdScalar = (long)command.ExecuteScalar();
-                        int lastRowId = (int)lastRowIdScalar;
-                        var accessor = TypeAccessor.Create(typeof(T), true);
-                        string identityPropertyName = tableInfo.PropertyColumnNamesDict.SingleOrDefault(a => a.Value == tableInfo.IdentityColumnName).Key;
-                        for (int i = entities.Count -1; i >= 0; i--)
-                        {
-                            accessor[entities[i], identityPropertyName] = lastRowId;
-                            lastRowId--;
-                        }
-                    }
-                }
-                finally
-                {
-                    if (tableInfo.BulkConfig.SqliteTransaction == null)
-                    {
-                        transaction.Commit();
-                        transaction.Dispose();
-                    }
-                    if (tableInfo.BulkConfig.SqliteConnection == null)
-                        connection.Close();
-                }
+                ExecuteSqlite(context, entities, tableInfo, connection, progress, CancellationToken.None);
             }
             else
             {
@@ -389,44 +306,7 @@ namespace EFCore.BulkExtensions
             else if (providerName.EndsWith(DbServer.Sqlite.ToString()))
             {
                 var connection = await OpenAndGetSqliteConnectionAsync(context, tableInfo.BulkConfig, cancellationToken).ConfigureAwait(false);
-                var transaction = tableInfo.BulkConfig.SqliteTransaction ?? connection.BeginTransaction();
-                try
-                {
-                    var command = GetSqliteCommand(context, entities, tableInfo, connection, transaction);
-
-                    var typeAccessor = TypeAccessor.Create(typeof(T), true);
-                    int rowsCopied = 0;
-                    foreach (var item in entities)
-                    {
-                        LoadSqliteValues(tableInfo, typeAccessor, item, command);
-                        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-                        SetProgress(ref rowsCopied, entities.Count, tableInfo.BulkConfig, progress);
-                    }
-
-                    if (operationType != OperationType.Delete && tableInfo.BulkConfig.SetOutputIdentity && tableInfo.IdentityColumnName != null)
-                    {
-                        command.CommandText = SqlQueryBuilderSqlite.SelectLastInsertRowId();
-                        long lastRowIdScalar = (long) await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
-                        int lastRowId = (int)lastRowIdScalar;
-                        var accessor = TypeAccessor.Create(typeof(T), true);
-                        string identityPropertyName = tableInfo.PropertyColumnNamesDict.SingleOrDefault(a => a.Value == tableInfo.IdentityColumnName).Key;
-                        for (int i = entities.Count - 1; i >= 0; i--)
-                        {
-                            accessor[entities[i], identityPropertyName] = lastRowId;
-                            lastRowId--;
-                        }
-                    }
-                }
-                finally
-                {
-                    if (tableInfo.BulkConfig.SqliteTransaction == null)
-                    {
-                        transaction.Commit();
-                        transaction.Dispose();
-                    }
-                    if (tableInfo.BulkConfig.SqliteConnection == null)
-                        connection.Close();
-                }
+                ExecuteSqlite(context, entities, tableInfo, connection, progress, cancellationToken);
             }
             else
             {
@@ -677,11 +557,57 @@ namespace EFCore.BulkExtensions
         #endregion
 
         #region SqliteData
-        internal static SqliteCommand GetSqliteCommand<T>(DbContext context, IList<T> entities, TableInfo tableInfo, SqliteConnection connection, SqliteTransaction transaction)
+        private static void ExecuteSqlite<T>(DbContext context, IList<T> entities, TableInfo tableInfo,
+            SqliteConnection connection, Action<decimal> progress, CancellationToken cancellationToken)
         {
-            SqliteCommand command = connection.CreateCommand();
-            command.Transaction = transaction;
+            var config = tableInfo.BulkConfig;
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                using (var ownedTransaction = config.SqliteTransaction == null ? connection.BeginTransaction() : null)
+                using (var command = connection.CreateCommand())
+                {
+                    command.Transaction = config.SqliteTransaction ?? ownedTransaction;
+                    PrepareSqliteCommand(context, entities, tableInfo, command);
 
+                    // On .NET Framework the inherited async methods retain a token registration per successful call.
+                    // SQLite executes synchronously, so check cancellation between statements instead.
+                    var typeAccessor = TypeAccessor.Create(typeof(T), true);
+                    int rowsCopied = 0;
+                    foreach (var item in entities)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        LoadSqliteValues(tableInfo, typeAccessor, item, command);
+                        command.ExecuteNonQuery();
+                        SetProgress(ref rowsCopied, entities.Count, config, progress);
+                    }
+
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (config.OperationType != OperationType.Delete && config.SetOutputIdentity && tableInfo.IdentityColumnName != null)
+                    {
+                        command.CommandText = SqlQueryBuilderSqlite.SelectLastInsertRowId();
+                        int lastRowId = (int)(long)command.ExecuteScalar();
+                        string identityPropertyName = tableInfo.PropertyColumnNamesDict.Single(a => a.Value == tableInfo.IdentityColumnName).Key;
+                        for (int i = entities.Count - 1; i >= 0; i--)
+                        {
+                            typeAccessor[entities[i], identityPropertyName] = lastRowId--;
+                        }
+                    }
+
+                    ownedTransaction?.Commit();
+                }
+            }
+            finally
+            {
+                if (config.SqliteConnection == null && config.SqliteTransaction == null)
+                {
+                    connection.Close();
+                }
+            }
+        }
+
+        private static void PrepareSqliteCommand<T>(DbContext context, IList<T> entities, TableInfo tableInfo, SqliteCommand command)
+        {
             OperationType operationType = tableInfo.BulkConfig.OperationType;
 
             if (operationType == OperationType.Insert)
@@ -740,7 +666,6 @@ namespace EFCore.BulkExtensions
             }
 
             command.Prepare(); // Not Required (check if same efficiency when removed)
-            return command;
         }
 
         internal static void LoadSqliteValues<T>(TableInfo tableInfo, TypeAccessor typeAccessor, T entity, SqliteCommand command)
@@ -811,7 +736,7 @@ namespace EFCore.BulkExtensions
 
         internal static SqliteConnection OpenAndGetSqliteConnection(DbContext context, BulkConfig bulkConfig)
         {
-            var connection = bulkConfig.SqliteConnection ?? (SqliteConnection)context.Database.GetDbConnection();
+            var connection = bulkConfig.SqliteConnection ?? bulkConfig.SqliteTransaction?.Connection ?? (SqliteConnection)context.Database.GetDbConnection();
             if (connection.State != ConnectionState.Open)
             {
                 connection.Open();
@@ -821,7 +746,7 @@ namespace EFCore.BulkExtensions
 
         internal static async Task<SqliteConnection> OpenAndGetSqliteConnectionAsync(DbContext context, BulkConfig bulkConfig, CancellationToken cancellationToken)
         {
-            var connection = bulkConfig.SqliteConnection ?? (SqliteConnection)context.Database.GetDbConnection();
+            var connection = bulkConfig.SqliteConnection ?? bulkConfig.SqliteTransaction?.Connection ?? (SqliteConnection)context.Database.GetDbConnection();
             if (connection.State != ConnectionState.Open)
             {
                 await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
